@@ -1,0 +1,6 @@
+Audio_ID,Texto,Voz,Instrucciones
+bienvenida,"Bienvenido. Selecciona una opción para continuar.",marin,"Español de México, tono cordial."
+proceso_iniciado,"El proceso ha comenzado.",,
+proceso_completado,"El proceso finalizó correctamente.",cedar,
+advertencia,"Atención. Revisa la información antes de continuar.",,
+despedida,"Gracias por utilizar este servicio. Hasta pronto.",,

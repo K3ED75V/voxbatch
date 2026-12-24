@@ -1,0 +1,118 @@
+from dataclasses import dataclass, field
+from pathlib import Path
+import hashlib
+import json
+import math
+
+MODEL = "gpt-realtime-2.1-mini"
+VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")
+DEFAULT_STYLE = "Habla en español de México, con dicción clara, ritmo natural y tono profesional."
+MAX_TEXT = 4000
+PROMPT_VERSION = 1
+RATE = 24000
+
+
+@dataclass(frozen=True)
+class Settings:
+    output: Path
+    model: str = MODEL
+    voice: str = "marin"
+    instructions: str = DEFAULT_STYLE
+    format: str = "mp3"
+    concurrency: int = 3
+    retries: int = 3
+    timeout: float = 180
+    overwrite: bool = False
+
+    def __post_init__(self):
+        if self.voice not in VOICES:
+            raise ValueError("Voz no disponible: " + self.voice)
+        if not self.model.startswith("gpt-realtime-"):
+            raise ValueError("Selecciona un modelo compatible con OpenAI Realtime.")
+        if self.format not in ("mp3", "wav"):
+            raise ValueError("Formato de audio no válido.")
+        if not 1 <= self.concurrency <= 20 or not 1 <= self.retries <= 10:
+            raise ValueError("Procesos simultáneos: 1–20. Intentos: 1–10.")
+        if not math.isfinite(self.timeout) or self.timeout <= 0:
+            raise ValueError("El tiempo de espera debe ser positivo.")
+        if len(self.instructions) > 2000:
+            raise ValueError("Las instrucciones admiten hasta 2000 caracteres.")
+
+
+@dataclass(frozen=True)
+class AudioRow:
+    audio_id: str
+    text: str
+    filename: str
+    voice: str = ""
+    instructions: str = ""
+
+    def voice_for(self, settings: Settings):
+        return self.voice or settings.voice
+
+    def style_for(self, settings: Settings):
+        return self.instructions or settings.instructions
+
+    def target(self, settings: Settings):
+        return settings.output / (self.filename + "." + settings.format)
+
+    def fingerprint(self, settings: Settings):
+        values = (PROMPT_VERSION, self.text, settings.model, self.voice_for(settings),
+                  self.style_for(settings), settings.format)
+        return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
+
+
+@dataclass
+class Usage:
+    input_text: int = 0
+    input_audio: int = 0
+    output_text: int = 0
+    output_audio: int = 0
+    known: bool = False
+    uncertain: bool = False
+
+    @classmethod
+    def from_response(cls, raw):
+        if not raw:
+            return cls()
+        i = raw.get("input_token_details") or {}
+        o = raw.get("output_token_details") or {}
+        ia, oa = i.get("audio_tokens", 0), o.get("audio_tokens", 0)
+        return cls(i.get("text_tokens", max(0, raw.get("input_tokens", 0) - ia)),
+                   ia, o.get("text_tokens", max(0, raw.get("output_tokens", 0) - oa)),
+                   oa, bool(i and o))
+
+    def add(self, other):
+        self.input_text += other.input_text
+        self.input_audio += other.input_audio
+        self.output_text += other.output_text
+        self.output_audio += other.output_audio
+        self.known = self.known or other.known
+        self.uncertain = self.uncertain or other.uncertain
+
+    def cost(self, model):
+        if model != MODEL or not self.known:
+            return None
+        return (self.input_text * .60 + self.input_audio * 10
+                + self.output_text * 2.40 + self.output_audio * 20) / 1_000_000
+
+
+@dataclass
+class Result:
+    audio_id: str
+    status: str
+    filename: str
+    detail: str = ""
+    transcript: str = ""
+    attempts: int = 0
+    usage: Usage = field(default_factory=Usage)
+
+
+def estimate(rows, settings):
+    """Estimación orientativa a 150 palabras por minuto."""
+    seconds = sum(max(1, len(row.text.split())) / 2.5 for row in rows)
+    if settings.model != MODEL:
+        return seconds, None
+    input_tokens = sum((len(row.text) + len(row.style_for(settings))) / 3 + 150 for row in rows)
+    dollars = (input_tokens * .60 + seconds * 20 * 20) / 1_000_000
+    return seconds, dollars
