@@ -1,122 +1,63 @@
 # VoxBatch
 
-VoxBatch convierte catálogos de Excel y CSV en archivos de audio MP3 y WAV con OpenAI. Permite generar voces por lotes, previsualizar registros y reutilizar configuraciones de locución.
+VoxBatch convierte catálogos CSV y Excel en locuciones MP3 o WAV con OpenAI. Permite generar audios por lotes, revisar las transcripciones y reutilizar proyectos, sin volver a generar archivos intactos.
 
 ## Requisitos
 
-- Python 3.10 o posterior (se recomienda Python 3.12), con pip y venv.
-- Windows, macOS o Linux con soporte para las dependencias de Python.
-- Conexión a Internet.
-- Una clave de API de [OpenAI Platform](https://platform.openai.com/) con facturación activa y acceso al modelo de voz configurado. El modelo predeterminado es `gpt-realtime-2.1-mini`.
+- Python 3.10 o posterior (se recomienda 3.12).
+- Windows, macOS o Linux.
+- Una clave de [OpenAI Platform](https://platform.openai.com/) con facturación y acceso a `gpt-realtime-2.1-mini`.
+- Conexión a Internet. FFmpeg se instala normalmente mediante `imageio-ffmpeg`.
 
 ## Instalación
 
-Abre una terminal en la carpeta raíz de VoxBatch y sigue las instrucciones para tu sistema operativo.
+Desde la carpeta del proyecto, crea el entorno y activa la instalación.
 
-### Windows
-
-En PowerShell:
+**Windows (PowerShell)**
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[desktop]"
+.\.venv\Scripts\python.exe -m pip install -e ".[desktop]"
+.\.venv\Scripts\python.exe -m voxbatch
 ```
 
-Si no tienes el lanzador `py`, utiliza `python -m venv .venv` con una versión compatible de Python.
-
-### macOS
+**macOS / Linux**
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[desktop]"
+.venv/bin/python -m pip install -e ".[desktop]"
+.venv/bin/python -m voxbatch
 ```
 
-### Linux
-
-En Ubuntu y distribuciones derivadas, instala las bibliotecas necesarias para Python y Qt:
+En Ubuntu, si Qt no inicia, instala las bibliotecas del sistema necesarias:
 
 ```bash
-sudo apt update
-sudo apt install python3 python3-venv libegl1 libgl1 libxkbcommon-x11-0 \
-  libxcb-cursor0 libxcb-xinerama0 libxcb-keysyms1 libxcb-icccm4 \
-  libxcb-image0 libxcb-render-util0 libxcb-xkb1 libpulse0 libdbus-1-3 \
-  libwayland-client0 libwayland-cursor0 libwayland-egl1
+sudo apt install libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libxcb-keysyms1 libxcb-icccm4 libxcb-image0 libxcb-render-util0 libxcb-xkb1 libpulse0 libdbus-1-3
 ```
 
-En otras distribuciones, utiliza los paquetes equivalentes. Después, crea el entorno virtual e instala las dependencias:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[desktop]"
-```
-
-## Ejecutar VoxBatch
-
-Con el entorno virtual activado, ejecuta:
-
-```bash
-python -m voxbatch
-```
-
-Cuando abras una nueva terminal, activa nuevamente el entorno virtual antes de ejecutar VoxBatch. No es necesario reinstalar las dependencias.
-
-También puedes ejecutar el programa sin activar el entorno:
-
-- Windows: `.\.venv\Scripts\python.exe -m voxbatch`
-- macOS y Linux: `.venv/bin/python -m voxbatch`
-
-Si PowerShell impide la activación del entorno, instala las dependencias con `.\.venv\Scripts\python.exe -m pip install -e ".[desktop]"` y utiliza el comando directo de Windows.
+Para usar solo la terminal, instala con `python -m pip install -e .` dentro del entorno virtual.
 
 ## Uso
 
-1. Introduce tu clave en el campo **API key**.
-2. Pulsa **Seleccionar catálogo** y abre un archivo XLSX o CSV. En Excel, selecciona la hoja correspondiente.
-3. Configura la voz, las instrucciones de locución, el formato y la carpeta de destino.
-4. Si deseas escuchar una muestra, selecciona un registro y pulsa **Previsualizar voz**.
-5. Revisa la estimación de consumo, pulsa **Generar audios** y confirma la generación.
-6. Consulta los resultados con **Abrir carpeta** y **Abrir reporte**.
+1. Abre un catálogo y configura la clave de API, voz, instrucciones y destino.
+2. Busca, filtra o selecciona los registros que necesitas. Puedes editar su texto, voz e instrucciones directamente desde **Editar** o con doble clic.
+3. En **Procesamiento de audio**, ajusta el bitrate, frecuencia, canales, nivel RMS, recorte de silencios, segmentación y diccionario de pronunciación.
+4. Previsualiza un registro o genera todos los audios pendientes. **Generar selección** procesa únicamente los seleccionados; **Regenerar** vuelve a generar también los audios que ya están en el historial.
+5. Escucha los resultados y compara las transcripciones en **Revisar audio**. La aprobación manual se conserva en el historial.
+6. Guarda el proyecto para reutilizar su configuración y las ediciones de los registros. El catálogo original no se modifica.
 
-Utiliza **Guardar proyecto** y **Abrir proyecto** para reutilizar un catálogo y su configuración. La clave de API no se incluye en los proyectos.
-
-La previsualización y la generación utilizan la API de OpenAI y pueden generar cargos.
-
-## Uso desde la terminal
-
-Puedes utilizar el programa sin interfaz gráfica. Si solo necesitas el modo de terminal, instala las dependencias con `python -m pip install -e .` dentro del entorno virtual.
-
-Para validar un catálogo y estimar el consumo sin consultar la API:
-
-```bash
-python -m voxbatch examples/catalogo.csv --dry-run
-```
-
-Para generar audio, configura la variable de entorno `OPENAI_API_KEY` y ejecuta:
-
-```bash
-python -m voxbatch examples/catalogo.csv --output audio --format mp3
-```
-
-Consulta las opciones disponibles con:
-
-```bash
-python -m voxbatch --help
-```
+La generación utiliza concurrencia adaptativa frente a límites de la API. Si se interrumpe un lote, vuelve a ejecutarlo para continuar con los pendientes.
 
 ## Formato del catálogo
 
-Se admiten archivos `.xlsx` y `.csv`. En CSV, utiliza codificación UTF-8 y separa las columnas con comas, punto y coma o tabulaciones.
+Archivos `.xlsx` o `.csv` en UTF-8 (comas, punto y coma o tabulaciones).
 
 | Columna | Descripción |
 | --- | --- |
-| `Audio_ID` | Identificador único para nombrar el archivo de audio. Obligatorio. |
-| `Texto` | Texto que se desea locutar. Obligatorio; máximo 4000 caracteres. |
-| `Voz` | Voz opcional que reemplaza la configuración general. |
-| `Instrucciones` | Instrucciones opcionales de locución; máximo 2000 caracteres. |
-
-Ejemplo de catálogo CSV:
+| `Audio_ID` | Identificador único y nombre del archivo. Obligatorio. |
+| `Texto` | Texto a locutar. Obligatorio; hasta 100 000 caracteres, divididos automáticamente en segmentos. |
+| `Voz` | Voz opcional que sustituye la voz global. |
+| `Instrucciones` | Estilo opcional del registro (máximo 2000 caracteres). |
 
 ```csv
 Audio_ID,Texto,Voz,Instrucciones
@@ -124,18 +65,42 @@ bienvenida,Bienvenido a nuestro servicio.,marin,Tono cordial.
 despedida,Gracias por utilizar nuestro servicio.,,
 ```
 
-Encontrarás catálogos de ejemplo en [examples/](examples/). Utiliza identificadores únicos y guárdalos como texto en Excel para conservar los ceros iniciales.
+Consulta [examples/](examples/) para más ejemplos. En Excel conserva los identificadores con ceros iniciales como texto.
 
-## Archivos, consumo y privacidad
+El diccionario de pronunciación utiliza una regla por línea, por ejemplo `VoxBatch=Vox batch`. Los términos se sustituyen antes de enviar el texto al modelo.
 
-- Los audios se guardan en la carpeta de destino junto con su historial local y los reportes CSV.
-- VoxBatch reutiliza los audios intactos cuya configuración no ha cambiado y regenera los que necesitan actualizarse. Los archivos externos o modificados se protegen salvo que actives **Permitir sobrescribir archivos**.
-- El formato MP3 requiere FFmpeg. La dependencia `imageio-ffmpeg` normalmente proporciona el ejecutable necesario; si no está disponible, instala FFmpeg y añádelo al PATH. Para generar WAV no se requiere FFmpeg.
-- Las estimaciones son orientativas. Consulta tu facturación de OpenAI y sus [tarifas](https://openai.com/api/pricing/) para conocer el costo definitivo.
-- Los textos se envían a OpenAI para generar las voces. El historial y las transcripciones se conservan localmente. Revisa los audios antes de utilizarlos e informa a los destinatarios de que las voces se generan mediante inteligencia artificial.
+## Terminal
 
-La clave de API se mantiene en memoria. Si pulsas **Guardar clave**, se almacena en el llavero seguro del sistema, cuando está disponible. Puedes eliminarla mediante **Olvidar clave**. También es posible utilizar la variable de entorno `OPENAI_API_KEY`.
+Configura la variable de entorno `OPENAI_API_KEY` para generar audio.
+
+```bash
+# Validar sin consultar la API
+python -m voxbatch examples/catalogo.csv --dry-run
+
+# Generar con ajustes de audio
+python -m voxbatch examples/catalogo.csv --output audio --format mp3 --bitrate 128 --normalize -18 --trim-silence
+
+# Consultar todos los parámetros
+python -m voxbatch --help
+```
+
+Usa `--yes` para confirmar el consumo en ejecuciones automatizadas.
+
+## Archivos, costos y privacidad
+
+- Los audios, el historial SQLite y los reportes CSV se guardan en el destino. Los archivos externos o modificados se protegen salvo autorización de sobrescritura.
+- Los proyectos anteriores son compatibles. Al guardar, se utiliza el formato actualizado, que conserva las ediciones y los ajustes avanzados. Las claves de API nunca se guardan en los proyectos.
+- Para publicar archivos nuevos, usa una carpeta en un sistema de archivos local compatible con enlaces duros (Linux/macOS) o renombrado seguro (Windows). La transcripción automática no garantiza una lectura exacta. Revisa el resultado antes de publicarlo.
+- Las previsualizaciones, reintentos y segmentos pueden generar cargos. Consulta las [tarifas de OpenAI](https://openai.com/api/pricing/).
+- Los textos se envían a OpenAI. El historial y las transcripciones se conservan localmente. Informa a los destinatarios de que las voces son generadas por IA.
+- La clave se mantiene en memoria o se guarda en el llavero seguro del sistema si lo autorizas.
+
+## Versión 0.2.0
+
+- Planificación optimizada, revalidación de archivos y recuperación del historial.
+- Procesamiento de audio avanzado, pronunciaciones, segmentación y comparación de transcripciones.
+- Interfaz reorganizada, tabla virtualizada, edición y selección de registros, aprobación y reproductor integrado.
 
 ## Licencia
 
-VoxBatch se distribuye bajo la licencia [MIT](LICENSE). Consulta las [licencias de componentes externos](THIRD_PARTY.md).
+[MIT](LICENSE). Consulta las [licencias de terceros](THIRD_PARTY.md).

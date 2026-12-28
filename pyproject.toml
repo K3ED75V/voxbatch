@@ -15,6 +15,7 @@ dependencies = [
     "websockets>=14,<17",
     "imageio-ffmpeg>=0.5,<1",
     "certifi>=2025.1.31",
+    "num2words>=0.5.14,<1",
 ]
 
 [project.optional-dependencies]

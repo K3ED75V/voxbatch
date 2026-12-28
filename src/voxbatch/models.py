@@ -7,7 +7,10 @@ import math
 MODEL = "gpt-realtime-2.1-mini"
 VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")
 DEFAULT_STYLE = "Habla en español de México, con dicción clara, ritmo natural y tono profesional."
-MAX_TEXT = 4000
+MAX_TEXT = 100_000
+SEGMENT_LIMIT = 4000
+SAMPLE_RATES = (16000, 22050, 24000, 32000, 44100, 48000)
+BITRATES = (64, 96, 128, 160, 192, 256, 320)
 PROMPT_VERSION = 1
 RATE = 24000
 
@@ -23,6 +26,14 @@ class Settings:
     retries: int = 3
     timeout: float = 180
     overwrite: bool = False
+    adaptive: bool = True
+    segment_chars: int = SEGMENT_LIMIT
+    sample_rate: int = RATE
+    channels: int = 1
+    bitrate: int = 96
+    normalize_dbfs: float | None = None
+    trim_silence: bool = False
+    pronunciations: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
         if self.voice not in VOICES:
@@ -35,6 +46,29 @@ class Settings:
             raise ValueError("Procesos simultáneos: 1–20. Intentos: 1–10.")
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("El tiempo de espera debe ser positivo.")
+        if not 100 <= self.segment_chars <= SEGMENT_LIMIT:
+            raise ValueError("Segmentos: entre 100 y 4000 caracteres.")
+        if self.sample_rate not in SAMPLE_RATES or self.channels not in (1, 2):
+            raise ValueError("Frecuencia o canales de audio no válidos.")
+        if self.bitrate not in BITRATES:
+            raise ValueError("Bitrate no válido.")
+        if self.normalize_dbfs is not None and (
+                not math.isfinite(self.normalize_dbfs) or not -40 <= self.normalize_dbfs <= -6):
+            raise ValueError("Normalización: entre -40 y -6 dBFS.")
+        try:
+            if not isinstance(self.pronunciations, (tuple, list)) or any(
+                    not isinstance(pair, (tuple, list)) for pair in self.pronunciations):
+                raise ValueError
+            pairs = tuple(tuple(pair) for pair in self.pronunciations)
+            if len(pairs) > 200 or any(len(pair) != 2 or any(
+                    not isinstance(v, str) or not v.strip() or len(v) > 200 for v in pair
+            ) for pair in pairs):
+                raise ValueError
+            if len({pair[0].strip().casefold() for pair in pairs}) != len(pairs):
+                raise ValueError
+            object.__setattr__(self, "pronunciations", tuple((a.strip(), b.strip()) for a, b in pairs))
+        except (TypeError, ValueError):
+            raise ValueError("Diccionario de pronunciación no válido o con términos duplicados.") from None
         if len(self.instructions) > 2000:
             raise ValueError("Las instrucciones admiten hasta 2000 caracteres.")
 
@@ -46,6 +80,14 @@ class AudioRow:
     filename: str
     voice: str = ""
     instructions: str = ""
+
+    def __post_init__(self):
+        if not self.audio_id.strip() or not self.text.strip() or len(self.text) > MAX_TEXT:
+            raise ValueError("Audio_ID o Texto no válido.")
+        if self.voice and self.voice not in VOICES:
+            raise ValueError("Voz no disponible: " + self.voice)
+        if len(self.instructions) > 2000:
+            raise ValueError("Las instrucciones admiten hasta 2000 caracteres.")
 
     def voice_for(self, settings: Settings):
         return self.voice or settings.voice
@@ -59,6 +101,16 @@ class AudioRow:
     def fingerprint(self, settings: Settings):
         values = (PROMPT_VERSION, self.text, settings.model, self.voice_for(settings),
                   self.style_for(settings), settings.format)
+        # Mantiene la huella de proyectos anteriores si el audio no cambia.
+        from .text import pronounce
+        spoken = pronounce(self.text, settings.pronunciations)
+        segmentation = settings.segment_chars if len(spoken) > settings.segment_chars else None
+        if (segmentation or spoken != self.text or settings.sample_rate != RATE or settings.channels != 1 or
+                (settings.format == "mp3" and settings.bitrate != 96) or
+                settings.normalize_dbfs is not None or settings.trim_silence):
+            values += ("audio-v2", segmentation, settings.sample_rate, settings.channels,
+                       settings.bitrate if settings.format == "mp3" else None,
+                       settings.normalize_dbfs, settings.trim_silence, spoken if spoken != self.text else None)
         return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -110,9 +162,11 @@ class Result:
 
 def estimate(rows, settings):
     """Estimación orientativa a 150 palabras por minuto."""
-    seconds = sum(max(1, len(row.text.split())) / 2.5 for row in rows)
+    from .text import pronounce, split_text
+    rows = [(row, split_text(pronounce(row.text, settings.pronunciations), settings.segment_chars)) for row in rows]
+    seconds = sum(max(1, len(part.split())) / 2.5 for _, parts in rows for part in parts)
     if settings.model != MODEL:
         return seconds, None
-    input_tokens = sum((len(row.text) + len(row.style_for(settings))) / 3 + 150 for row in rows)
+    input_tokens = sum((len(part) + len(row.style_for(settings))) / 3 + 150 for row, parts in rows for part in parts)
     dollars = (input_tokens * .60 + seconds * 20 * 20) / 1_000_000
     return seconds, dollars

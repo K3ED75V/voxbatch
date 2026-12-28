@@ -43,8 +43,21 @@ class DesktopTests(unittest.TestCase):
                 window.show()
                 app.processEvents()
                 self.assertIn(__version__, window.windowTitle())
-                self.assertEqual(window.table.rowCount(), 5)
+                deadline = time.monotonic() + 10
+                while (window.task_worker is not None or not window.plan_valid) and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(.01)
+                self.assertEqual(window.catalog_model.rowCount(), 5)
                 self.assertTrue(window.generate.isEnabled())
+                window.search.setText("despedida")
+                app.processEvents()
+                self.assertEqual(window.proxy.rowCount(), 1)
+                window.table.selectRow(0)
+                selected = window.selected_indices()
+                self.assertEqual([window.rows[i].audio_id for i in selected], ["despedida"])
+                window.search.clear()
+                app.processEvents()
+                self.assertEqual(window.proxy.rowCount(), 5)
                 with patch("voxbatch.gui.OpenAIRealtime", MockProvider):
                     window.start_worker(window.rows, window.settings(), preview=False)
                     deadline = time.monotonic() + 10
@@ -55,7 +68,7 @@ class DesktopTests(unittest.TestCase):
                     self.assertEqual(window.progress.value(), 5)
                     self.assertEqual(len(list((Path(directory) / "audio").glob("*.wav"))), 5)
                     self.assertTrue(window.report_path.is_file())
-                    self.assertEqual(window.table.item(0, 3).text(), "Generado")
+                    self.assertEqual(window.catalog_model.data(window.catalog_model.index(0, 3)), "Generado")
             finally:
                 if window.worker:
                     window.worker.cancel.set()

@@ -1,13 +1,13 @@
 import asyncio
 import base64
 import json
-import re
 import ssl
-import unicodedata
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from .models import RATE, Usage
+from .text import transcript_matches
+from .processing import audio_warning
 
 
 def tls_context():
@@ -18,11 +18,12 @@ def tls_context():
 
 
 class ProviderError(RuntimeError):
-    def __init__(self, message, *, retryable=False, fatal=False, usage=None):
+    def __init__(self, message, *, retryable=False, fatal=False, usage=None, rate_limited=False):
         super().__init__(message)
         self.retryable = retryable
         self.fatal = fatal
         self.usage = usage or Usage()
+        self.rate_limited = rate_limited
 
 
 @dataclass
@@ -30,13 +31,7 @@ class Speech:
     pcm: bytes
     transcript: str
     usage: Usage
-
-
-def transcript_matches(source, transcript):
-    def normalize(text):
-        text = unicodedata.normalize("NFKC", text).casefold()
-        return re.sub(r"[^\w]+", " ", text).strip()
-    return bool(transcript) and normalize(source) == normalize(transcript)
+    warning: str = ""
 
 
 def _error(error, usage=None):
@@ -46,7 +41,7 @@ def _error(error, usage=None):
                      "model_not_found", "permission_denied", "invalid_model"}
     transient = code in {"rate_limit_exceeded", "server_error", "internal_error",
                          "service_unavailable", "timeout", "session_expired"}
-    return ProviderError(message, retryable=transient, fatal=fatal, usage=usage)
+    return ProviderError(message, retryable=transient, fatal=fatal, usage=usage, rate_limited=code == "rate_limit_exceeded")
 
 
 class OpenAIRealtime:
@@ -76,7 +71,10 @@ class OpenAIRealtime:
                 pass
             raise ProviderError(f"OpenAI respondió HTTP {status}.",
                                 fatal=status in (401, 403, 404),
-                                retryable=status == 429 or status >= 500) from None
+                                retryable=status == 429 or status >= 500, rate_limited=status == 429) from None
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+            raise ProviderError("Respuesta de OpenAI no válida.", retryable=True,
+                                usage=Usage(uncertain=True)) from None
         except (asyncio.TimeoutError, OSError, WebSocketException):
             raise ProviderError("Se interrumpió la conexión con OpenAI.",
                                 retryable=True, usage=Usage(uncertain=True)) from None
@@ -132,6 +130,9 @@ class OpenAIRealtime:
                 kind = event.get("type")
                 if kind == "response.output_audio.delta":
                     pcm.extend(base64.b64decode(event["delta"], validate=True))
+                    if len(pcm) > 64 * 1024 * 1024:
+                        raise ProviderError("La respuesta de audio supera el límite por segmento.",
+                                            usage=Usage(uncertain=True))
                 elif kind == "response.output_audio_transcript.done":
                     transcribed.append(event.get("transcript", ""))
                 elif kind == "error":
@@ -155,6 +156,6 @@ class OpenAIRealtime:
                         ).strip()
                     if not pcm or len(pcm) % 2:
                         raise ProviderError("OpenAI no devolvió audio PCM completo.", usage=usage)
-                    return Speech(bytes(pcm), transcript, usage)
+                    return Speech(bytes(pcm), transcript, usage, audio_warning(pcm, row.text))
             raise ProviderError("La conexión se cerró antes de finalizar el audio.",
                                 retryable=True, usage=Usage(uncertain=True))

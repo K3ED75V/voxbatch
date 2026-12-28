@@ -1,6 +1,8 @@
 import csv
 import re
 import unicodedata
+from zipfile import BadZipFile
+from xml.etree.ElementTree import ParseError
 from pathlib import Path
 
 from .models import AudioRow, MAX_TEXT, VOICES
@@ -87,12 +89,18 @@ def read_catalog(path: Path, sheet=None):
             return _read_records(iter(csv.reader(stream, dialect)))
     if path.suffix.lower() == ".xlsx":
         from openpyxl import load_workbook
-        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            workbook = load_workbook(path, read_only=True, data_only=True)
+        except (BadZipFile, KeyError, ParseError, OSError, ValueError) as exc:
+            raise ValueError(f"No se pudo abrir el Excel: {path.name}. Comprueba que sea un XLSX válido.") from exc
         try:
             if sheet and sheet not in workbook.sheetnames:
                 raise ValueError("Hoja no encontrada. Disponibles: " + ", ".join(workbook.sheetnames))
             worksheet = workbook[sheet] if sheet else workbook.worksheets[0]
-            return _read_records(iter(worksheet.iter_rows(values_only=True)))
+            try:
+                return _read_records(iter(worksheet.iter_rows(values_only=True)))
+            except (BadZipFile, ParseError, KeyError) as exc:
+                raise ValueError("El contenido del Excel está dañado.") from exc
         finally:
             workbook.close()
     raise ValueError("Selecciona un archivo XLSX o CSV.")

@@ -9,6 +9,7 @@ VoxBatch utiliza las siguientes dependencias, sujetas a sus propias licencias:
 - openpyxl: https://pypi.org/project/openpyxl/
 - websockets: https://pypi.org/project/websockets/
 - certifi: https://pypi.org/project/certifi/
+- num2words: https://pypi.org/project/num2words/
 - keyring: https://pypi.org/project/keyring/
 
 FFmpeg se invoca como un proceso independiente para codificar archivos MP3.
